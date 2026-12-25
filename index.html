@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meus Avisos</title>
+<link rel="manifest" href="manifest.json">
+<style>
+:root{--bg:#eef1f8;--card:#fff;--ink:#17203a;--line:#c9d0e3;--ac:#3346d3;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#10152a;--card:#1a2140;--ink:#edf0fb;--line:#353f68;--ac:#7f8cff;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:460px;padding:20px 16px;font:16px system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+label{display:block;margin:14px 0 4px;font-weight:600}
+input,textarea,button{font:inherit;color:inherit;width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+button{background:var(--ac);border:0;color:#fff;font-weight:700;margin-top:14px}
+ul{list-style:none;padding:0}
+li{display:flex;gap:10px;align-items:center;background:var(--card);padding:10px;border-radius:10px;margin-bottom:8px}
+li img{width:40px;height:40px;border-radius:8px}
+li div{flex:1;min-width:0;overflow-wrap:anywhere}
+li button{width:auto;margin:0;padding:8px 12px}
+</style>
+</head>
+<body>
+<h1>Meus Avisos</h1>
+<form id="f">
+<label for="ic">Ícone (da galeria)</label><input id="ic" type="file" accept="image/*">
+<label for="ti">Título</label><input id="ti" required>
+<label for="ms">Mensagem</label><textarea id="ms" rows="3" required></textarea>
+<label for="qd">Quando (deixe vazio para agora)</label><input id="qd" type="datetime-local">
+<button>Criar notificação</button>
+</form>
+<p id="st" role="status"></p>
+<h2>Programadas</h2>
+<ul id="ls"></ul>
+<script>
+const $=id=>document.getElementById(id);
+let itens=[],icone='icon.png';
+try{itens=JSON.parse(localStorage.getItem('avisos'))||[]}catch(e){}
+function salvar(){try{localStorage.setItem('avisos',JSON.stringify(itens))}catch(e){$('st').textContent='Sem espaço para salvar. Apague alguns avisos.'}}
+const sw='serviceWorker' in navigator?navigator.serviceWorker.register('sw.js'):null;
+
+$('ic').onchange=e=>{
+  const arq=e.target.files[0];if(!arq)return;
+  const img=new Image();
+  img.onload=()=>{
+    const c=document.createElement('canvas');c.width=c.height=192;
+    const l=Math.min(img.width,img.height);
+    c.getContext('2d').drawImage(img,(img.width-l)/2,(img.height-l)/2,l,l,0,0,192,192);
+    icone=c.toDataURL('image/png');URL.revokeObjectURL(img.src);
+  };
+  img.src=URL.createObjectURL(arq);
+};
+
+function lista(){
+  $('ls').replaceChildren(...itens.map(a=>{
+    const li=document.createElement('li'),img=new Image(),d=document.createElement('div'),b=document.createElement('button');
+    img.src=a.icone;img.alt='';
+    d.textContent=a.titulo+', '+new Date(a.quando).toLocaleString('pt-BR');
+    b.textContent='Apagar';
+    b.onclick=()=>{itens=itens.filter(x=>x.id!==a.id);salvar();lista()};
+    li.append(img,d,b);return li;
+  }));
+}
+
+let ocupado=false;
+async function verificar(){
+  if(ocupado||!sw||!('Notification' in window)||Notification.permission!=='granted')return;
+  ocupado=true;
+  try{
+    await sw;const r=await navigator.serviceWorker.ready;
+    for(const a of itens.filter(x=>x.quando<=Date.now())){
+      await r.showNotification(a.titulo,{body:a.msg,icon:a.icone,tag:a.id});
+      itens=itens.filter(x=>x.id!==a.id);salvar();lista();
+    }
+  }catch(e){$('st').textContent='Não consegui mostrar a notificação: '+e.message}
+  ocupado=false;
+}
+
+$('f').onsubmit=async e=>{
+  e.preventDefault();
+  if(!sw||!('Notification' in window)){$('st').textContent='Abra o app por um link https. No iPhone, adicione à Tela de Início primeiro.';return}
+  if(await Notification.requestPermission()!=='granted'){$('st').textContent='Permita as notificações nas configurações do navegador.';return}
+  const quando=$('qd').value?new Date($('qd').value).getTime():Date.now();
+  itens.push({id:String(Date.now()),titulo:$('ti').value,msg:$('ms').value,icone,quando});
+  salvar();lista();
+  $('st').textContent=quando>Date.now()?'Programada. Deixe o app aberto até a hora.':'Enviada.';
+  verificar();
+};
+lista();verificar();setInterval(verificar,1000);
+</script>
+</body>
+</html>
